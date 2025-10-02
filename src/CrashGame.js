@@ -22,8 +22,8 @@ class CrashGame {
     
     // Timing
     this.gameInterval = null;
-    this.updateInterval = 150; // Update every 150ms
-    this.baseGrowthRate = 0.00006; // Base exponential growth
+    this.updateInterval = 100; // Update every 100ms for smoother animation
+    this.baseGrowthRate = 0.0008; // Much faster exponential growth
     
     // GIF generation
     this.gifGenerator = new GifGenerator();
@@ -46,16 +46,16 @@ class CrashGame {
     // Convert to 0-1 range
     const random = randomInt / 0xFFFFFFFF;
     
-    // Use house edge of 1% (99% RTP)
-    const houseEdge = 0.01;
+    // Use house edge of 4% (96% RTP) for more frequent crashes
+    const houseEdge = 0.04;
     const rtp = 1 - houseEdge;
     
-    // Generate crash point using exponential distribution
-    // This creates realistic crash points similar to real crash games
-    const crashPoint = Math.max(1.00, Math.floor((rtp / random) * 100) / 100);
+    // Generate crash point using inverse exponential distribution
+    // This creates more realistic crash points with most being low
+    const crashPoint = Math.max(1.00, -Math.log(random) * rtp + 1.00);
     
-    // Cap at reasonable maximum (1000x)
-    return Math.min(crashPoint, 1000.00);
+    // Cap at reasonable maximum and round to 2 decimals
+    return Math.min(Math.round(crashPoint * 100) / 100, 50.00);
   }
 
   addPlayer(userId, bet) {
@@ -124,9 +124,9 @@ class CrashGame {
     // Calculate elapsed time and new multiplier
     const elapsed = (Date.now() - this.startTime) / 1000;
     
-    // Exponential growth formula: multiplier = 1 + (e^(growth_rate * time) - 1)
-    const growthFactor = Math.exp(this.baseGrowthRate * elapsed * 100);
-    this.multiplier = 1.00 + (growthFactor - 1) * 0.01;
+    // Faster exponential growth: multiplier grows more aggressively
+    const growthFactor = Math.exp(this.baseGrowthRate * elapsed * 10);
+    this.multiplier = Math.max(1.00, growthFactor);
     
     // Check if we should crash
     if (this.multiplier >= this.crashPoint) {
@@ -137,7 +137,7 @@ class CrashGame {
     }
 
     // Update the display every few iterations to avoid rate limits
-    const shouldUpdate = Math.floor(elapsed * 10) % 3 === 0;
+    const shouldUpdate = Math.floor(elapsed * 10) % 5 === 0; // Update less frequently
     if (shouldUpdate) {
       await this.updateGameDisplay(interaction);
     }
@@ -167,10 +167,11 @@ class CrashGame {
       const playerList = this.createPlayerList();
       const embed = this.createGameEmbed(playerList);
 
+      const actionRows = this.crashed ? [] : this.createActionRow();
       await interaction.editReply({
         embeds: [embed],
         files: [{ attachment: gifPath, name: 'crash_game.gif' }],
-        components: this.crashed ? [] : [this.createActionRow()]
+        components: actionRows
       });
 
     } catch (error) {
@@ -183,10 +184,11 @@ class CrashGame {
   async updateTextDisplay(interaction) {
     const playerList = this.createPlayerList();
     const embed = this.createGameEmbed(playerList);
+    const actionRows = this.crashed ? [] : this.createActionRow();
 
     await interaction.editReply({
       embeds: [embed],
-      components: this.crashed ? [] : [this.createActionRow()]
+      components: actionRows
     });
   }
 
@@ -257,11 +259,14 @@ class CrashGame {
   createActionRow() {
     const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 
-    const actionRow = new ActionRowBuilder();
+    const actionRows = [];
+    let currentRow = new ActionRowBuilder();
+    let buttonCount = 0;
 
     // Create cash out buttons for each player
     for (const [userId] of this.players) {
-      if (this.players.get(userId).cashedOut) continue;
+      const player = this.players.get(userId);
+      if (player.cashedOut) continue;
 
       const button = new ButtonBuilder()
         .setCustomId(`cashout_${userId}_${this.gameId}`)
@@ -269,13 +274,26 @@ class CrashGame {
         .setStyle(ButtonStyle.Success)
         .setEmoji('💰');
 
-      actionRow.addComponents(button);
+      currentRow.addComponents(button);
+      buttonCount++;
       
       // Discord limits to 5 buttons per row
-      if (actionRow.components.length >= 5) break;
+      if (buttonCount >= 5) {
+        actionRows.push(currentRow);
+        currentRow = new ActionRowBuilder();
+        buttonCount = 0;
+      }
+      
+      // Limit total buttons to prevent spam
+      if (actionRows.length >= 4) break;
+    }
+    
+    // Add the last row if it has buttons
+    if (buttonCount > 0) {
+      actionRows.push(currentRow);
     }
 
-    return actionRow;
+    return actionRows.length > 0 ? actionRows : [];
   }
 
   async cashOut(userId) {
