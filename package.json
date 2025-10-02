@@ -1,0 +1,22 @@
+{
+  "name": "discord-crash-bot",
+  "version": "1.0.0",
+  "description": "Discord bot hosting a Crash gambling game with animated plane GIFs",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node index.js"
+  },
+  "keywords": ["discord", "bot", "crash", "gambling", "game"],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "discord.js": "^14.14.1",
+    "@napi-rs/canvas": "^0.1.44",
+    "gifencoder": "^2.0.1",
+    "express": "^4.18.2"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}
