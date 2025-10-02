@@ -5,8 +5,8 @@ const path = require('path');
 
 class GifGenerator {
   constructor() {
-    this.width = 400;
-    this.height = 300;
+    this.width = 600;
+    this.height = 400;
   }
 
   async generateGameGif(multiplier, crashed = false, frameCount = 1) {
@@ -15,10 +15,12 @@ class GifGenerator {
     
     const encoder = new GIFEncoder(this.width, this.height);
     const fileName = `crash_${Date.now()}_${Math.random().toString(36).substr(2, 9)}.gif`;
-    const filePath = path.join(__dirname, '..', 'temp', fileName);
+    
+    // Use /tmp directory for Render.com compatibility
+    const tempDir = process.env.NODE_ENV === 'production' ? '/tmp' : path.join(__dirname, '..', 'temp');
+    const filePath = path.join(tempDir, fileName);
     
     // Ensure temp directory exists
-    const tempDir = path.dirname(filePath);
     if (!fs.existsSync(tempDir)) {
       fs.mkdirSync(tempDir, { recursive: true });
     }
@@ -48,104 +50,155 @@ class GifGenerator {
   }
 
   drawFrame(ctx, multiplier, crashed, frameIndex, totalFrames) {
-    // Clear canvas
-    ctx.fillStyle = crashed ? '#2C1810' : '#0F1419';
+    // Clear canvas with dark gradient background
+    const gradient = ctx.createLinearGradient(0, 0, 0, this.height);
+    gradient.addColorStop(0, '#1a1d29');
+    gradient.addColorStop(1, '#0a0c14');
+    ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // Draw background grid
+    // Draw subtle grid
     this.drawGrid(ctx, crashed);
 
-    // Calculate plane position based on multiplier
-    const baseY = this.height - 80;
-    const planeY = crashed ? baseY + 20 : Math.max(50, baseY - (multiplier - 1) * 30);
-    const planeX = 50 + (frameIndex / totalFrames) * 20; // Slight horizontal movement
+    // Calculate plane position - more dramatic curve
+    const progress = Math.min((multiplier - 1) / 10, 1); // Progress from 0 to 1
+    const curveHeight = this.height * 0.6; // How much vertical space to use
+    
+    // Exponential curve calculation
+    const planeX = 50 + progress * (this.width - 150);
+    const baseY = this.height - 60;
+    const planeY = crashed ? baseY : baseY - (Math.pow(progress, 0.8) * curveHeight);
 
-    // Draw trajectory line
-    this.drawTrajectory(ctx, multiplier, crashed, planeY);
+    // Draw gradient trajectory trail
+    this.drawTrajectory(ctx, multiplier, crashed, planeX, planeY);
 
     // Draw plane or explosion
     if (crashed) {
-      this.drawExplosion(ctx, planeX, planeY + 20, frameIndex, totalFrames);
+      this.drawExplosion(ctx, planeX, planeY, frameIndex, totalFrames);
     } else {
       this.drawPlane(ctx, planeX, planeY, frameIndex, totalFrames);
     }
 
-    // Draw multiplier text
+    // Draw large multiplier text
     this.drawMultiplier(ctx, multiplier, crashed);
 
-    // Draw status text
+    // Draw status elements
     this.drawStatus(ctx, crashed, multiplier);
   }
 
   drawGrid(ctx, crashed) {
-    ctx.strokeStyle = crashed ? '#3D2A1A' : '#1E2328';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = crashed ? '#2a1f1f' : '#2a2f3a';
+    ctx.lineWidth = 0.5;
+    ctx.globalAlpha = 0.3;
 
-    // Vertical lines
-    for (let x = 0; x < this.width; x += 40) {
+    // Subtle vertical lines
+    for (let x = 0; x < this.width; x += 60) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, this.height);
       ctx.stroke();
     }
 
-    // Horizontal lines
-    for (let y = 0; y < this.height; y += 30) {
+    // Subtle horizontal lines
+    for (let y = 0; y < this.height; y += 40) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(this.width, y);
       ctx.stroke();
     }
+    
+    ctx.globalAlpha = 1.0;
   }
 
-  drawTrajectory(ctx, multiplier, crashed, planeY) {
-    ctx.strokeStyle = crashed ? '#FF4444' : '#00D4AA';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(50, this.height - 80);
+  drawTrajectory(ctx, multiplier, crashed, planeX, planeY) {
+    // Create gradient trail
+    const gradient = ctx.createLinearGradient(50, this.height - 60, planeX, planeY);
+    gradient.addColorStop(0, crashed ? '#ff4444aa' : '#ffaa0066');
+    gradient.addColorStop(0.5, crashed ? '#ff6666cc' : '#ffcc00aa');
+    gradient.addColorStop(1, crashed ? '#ff8888ff' : '#ffdd00ff');
     
-    // Draw curve up to current position
-    const steps = 50;
-    for (let i = 0; i <= steps; i++) {
+    // Draw thick glowing trail
+    ctx.strokeStyle = gradient;
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = crashed ? '#ff4444' : '#ffdd00';
+    ctx.shadowBlur = 10;
+    
+    ctx.beginPath();
+    ctx.moveTo(50, this.height - 60);
+    
+    // Draw smooth curve to current position
+    const steps = 30;
+    for (let i = 1; i <= steps; i++) {
       const progress = i / steps;
-      const x = 50 + progress * 150;
-      const mult = 1 + progress * (multiplier - 1);
-      const y = this.height - 80 - (mult - 1) * 30;
+      const currentMult = 1 + progress * (multiplier - 1);
+      const x = 50 + progress * (planeX - 50);
+      const curveProgress = Math.min((currentMult - 1) / 10, 1);
+      const y = this.height - 60 - (Math.pow(curveProgress, 0.8) * this.height * 0.6);
       
-      if (i === 0) {
-        ctx.moveTo(x, y);
-      } else {
-        ctx.lineTo(x, y);
-      }
+      ctx.lineTo(x, y);
     }
     
     ctx.stroke();
+    ctx.shadowBlur = 0; // Reset shadow
   }
 
   drawPlane(ctx, x, y, frameIndex, totalFrames) {
-    // Simple plane drawing
-    ctx.fillStyle = '#FFFFFF';
+    ctx.save();
     
-    // Body
-    ctx.fillRect(x - 15, y - 3, 30, 6);
+    // Calculate plane angle based on trajectory
+    const angle = Math.atan2(-20, 40) * 0.3; // Slight upward angle
+    
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    
+    // Main plane body (modern sleek design)
+    const gradient = ctx.createLinearGradient(-25, -8, 25, 8);
+    gradient.addColorStop(0, '#ffd700');
+    gradient.addColorStop(0.3, '#ffed4e');
+    gradient.addColorStop(0.7, '#fff176');
+    gradient.addColorStop(1, '#ffeb3b');
+    
+    ctx.fillStyle = gradient;
+    ctx.shadowColor = '#ffd700';
+    ctx.shadowBlur = 8;
+    
+    // Modern plane shape
+    ctx.beginPath();
+    ctx.moveTo(-25, 0);
+    ctx.lineTo(20, -3);
+    ctx.lineTo(25, 0);
+    ctx.lineTo(20, 3);
+    ctx.closePath();
+    ctx.fill();
     
     // Wings
-    ctx.fillRect(x - 20, y + 3, 15, 3);
-    ctx.fillRect(x + 5, y + 3, 15, 3);
+    ctx.fillStyle = '#ffeb3b';
+    ctx.beginPath();
+    ctx.moveTo(-10, -3);
+    ctx.lineTo(-5, -12);
+    ctx.lineTo(5, -8);
+    ctx.lineTo(0, -3);
+    ctx.closePath();
+    ctx.fill();
     
-    // Tail
-    ctx.fillRect(x - 18, y - 8, 8, 5);
+    ctx.beginPath();
+    ctx.moveTo(-10, 3);
+    ctx.lineTo(-5, 12);
+    ctx.lineTo(5, 8);
+    ctx.lineTo(0, 3);
+    ctx.closePath();
+    ctx.fill();
     
-    // Engine glow (animated)
-    const glowAlpha = 0.5 + 0.3 * Math.sin(frameIndex * 0.5);
-    ctx.fillStyle = `rgba(0, 212, 170, ${glowAlpha})`;
-    ctx.fillRect(x - 20, y - 2, 8, 4);
+    // Engine glow (pulsing)
+    const glowAlpha = 0.8 + 0.2 * Math.sin(frameIndex * 0.8);
+    ctx.fillStyle = `rgba(255, 100, 0, ${glowAlpha})`;
+    ctx.beginPath();
+    ctx.arc(-25, 0, 6, 0, Math.PI * 2);
+    ctx.fill();
     
-    // Contrail effect
-    ctx.fillStyle = `rgba(255, 255, 255, 0.3)`;
-    for (let i = 0; i < 5; i++) {
-      ctx.fillRect(x - 25 - i * 5, y - 1, 4, 2);
-    }
+    ctx.shadowBlur = 0;
+    ctx.restore();
   }
 
   drawExplosion(ctx, x, y, frameIndex, totalFrames) {
@@ -177,24 +230,40 @@ class GifGenerator {
   }
 
   drawMultiplier(ctx, multiplier, crashed) {
-    ctx.font = 'bold 36px Arial';
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     
     if (crashed) {
-      ctx.fillStyle = '#FF4444';
-      ctx.fillText(`${multiplier.toFixed(2)}x`, this.width / 2, 50);
-      ctx.font = 'bold 24px Arial';
-      ctx.fillStyle = '#FF6666';
-      ctx.fillText('CRASHED!', this.width / 2, 80);
+      // Large crashed multiplier
+      ctx.font = 'bold 72px Arial';
+      ctx.fillStyle = '#ff4444';
+      ctx.shadowColor = '#ff4444';
+      ctx.shadowBlur = 20;
+      ctx.fillText(`${multiplier.toFixed(2)}x`, this.width / 2, this.height / 2 - 30);
+      
+      ctx.font = 'bold 32px Arial';
+      ctx.fillStyle = '#ff6666';
+      ctx.shadowBlur = 10;
+      ctx.fillText('CRASHED!', this.width / 2, this.height / 2 + 30);
     } else {
-      // Gradient text for multiplier
-      const gradient = ctx.createLinearGradient(0, 0, 0, 50);
-      gradient.addColorStop(0, '#00D4AA');
-      gradient.addColorStop(1, '#00A888');
+      // Large active multiplier with glow effect
+      ctx.font = 'bold 84px Arial';
+      
+      // Glow effect
+      ctx.shadowColor = '#ffffff';
+      ctx.shadowBlur = 20;
+      
+      // Main text with gradient
+      const gradient = ctx.createLinearGradient(0, this.height/2 - 50, 0, this.height/2 + 50);
+      gradient.addColorStop(0, '#ffffff');
+      gradient.addColorStop(0.5, '#f0f0f0');
+      gradient.addColorStop(1, '#dddddd');
       
       ctx.fillStyle = gradient;
-      ctx.fillText(`${multiplier.toFixed(2)}x`, this.width / 2, 50);
+      ctx.fillText(`${multiplier.toFixed(2)}x`, this.width / 2, this.height / 2);
     }
+    
+    ctx.shadowBlur = 0; // Reset shadow
   }
 
   drawStatus(ctx, crashed, multiplier) {
@@ -213,7 +282,7 @@ class GifGenerator {
 
   // Clean up old temporary files
   static cleanupTempFiles() {
-    const tempDir = path.join(__dirname, '..', 'temp');
+    const tempDir = process.env.NODE_ENV === 'production' ? '/tmp' : path.join(__dirname, '..', 'temp');
     if (!fs.existsSync(tempDir)) return;
 
     const files = fs.readdirSync(tempDir);
